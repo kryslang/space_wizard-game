@@ -1,0 +1,224 @@
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <stdio.h>
+#include <stdbool.h>
+#include <math.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
+
+
+#define WINDOW_W   1280
+#define WINDOW_H   720
+#define BLOCK_SIZE 50
+#define SHIP_SCALE 5
+
+#define TARGET_FPS 60
+#define DT         (1.0 / TARGET_FPS)   /* fixed simulation step, seconds */
+
+
+/* 1 = let the GPU/driver pace frames (no tearing, but runs at the monitor's
+ *     refresh rate, e.g. 144 FPS on a 144 Hz screen; logic still ticks at 60).
+ * 0 = cap to exactly TARGET_FPS ourselves. */
+#define USE_VSYNC  0
+
+static SDL_Texture* loadImage(SDL_Renderer* renderer, const char* path) {
+	SDL_Surface* img = IMG_Load(path);
+	if (img == NULL) {
+		fprintf(stderr, "could not load image: %s\n", IMG_GetError());
+		return NULL;
+	}
+	SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, img);
+	if (tex == NULL) {
+		fprintf(stderr, "could not create texture: %s\n", SDL_GetError());
+	}
+	SDL_FreeSurface(img);
+	return tex;
+}
+
+void rotate_point(float x, float y, float xa, float ya, float angle, float out[2]){
+	float co = cosf(angle * (3.14159265 / 180.0));
+	float si = sinf(angle * (3.14159265 / 180.0));
+	out[0] = (((x-xa)*co)-((y-ya)*si))+xa;
+	out[1] = (((x-xa)*si)+((y-ya)*co))+ya;
+	//out = {((x-xa*co)-(y-ya*si))+xa,  ((x-xa*si)+(y-ya*co))+ya};
+	//return *ret;
+}
+
+void render_ship(SDL_Renderer* renderer,float angle,int ship[SHIP_SCALE][SHIP_SCALE], int ship_rot[SHIP_SCALE][SHIP_SCALE],SDL_Texture *textures[], int x, int y){
+	float rotated[2];
+	for(int i = 0; i<SHIP_SCALE; i++){
+		for(int n = 0; n<SHIP_SCALE; n++){
+			if(ship[i][n]){
+				rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
+				SDL_Rect draw = {rotated[0], rotated[1], BLOCK_SIZE, BLOCK_SIZE};
+				//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
+
+				SDL_RenderCopyEx(renderer, textures[ship[i][n]], NULL, &draw, angle + (90*ship_rot[i][n]) , NULL, SDL_FLIP_NONE);
+			}
+
+		}
+
+	}
+
+}
+
+int main(){
+	if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+		fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+		return 1;
+	}
+	if (!(IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG)) {
+		fprintf(stderr, "could not initialize sdl2_image: %s\n", IMG_GetError());
+		return false;
+	}
+
+	//SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+
+	SDL_Window *window = SDL_CreateWindow(
+		"space wizard",
+		SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+		WINDOW_W, WINDOW_H,
+		SDL_WINDOW_RESIZABLE);
+	if (!window) {
+		fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+		SDL_Quit();
+		return 1;
+	}
+
+
+	Uint32 renderer_flags = SDL_RENDERER_ACCELERATED;
+	#if USE_VSYNC
+	renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
+	#endif
+	SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, renderer_flags);
+	if (!renderer) {
+		fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+		SDL_DestroyWindow(window);
+		SDL_Quit();
+		return 1;
+	}
+
+	SDL_Event event;
+
+
+	const Uint64 freq = SDL_GetPerformanceFrequency();
+	Uint64 prev = SDL_GetPerformanceCounter();
+	double accumulator = 0.0;
+
+	Uint64 fps_timer = prev;
+	int frames = 0;
+
+	bool running = true;
+	bool moveUp = false;
+	bool moveDown = false;
+	bool moveLeft = false;
+	bool moveRight = false;
+	bool isLeftMouseDown = false;
+
+	float rotationAngle = 90.0;
+
+	int mouse_x = 0;
+	int mouse_y = 0;
+
+	int ship_rot[SHIP_SCALE][SHIP_SCALE] = {0};
+	int ship[SHIP_SCALE][SHIP_SCALE] = {0};
+	ship[2][2] = 2;
+	ship[0][2] = 1;
+	ship[2][1] = 1;
+	ship[1][1] = 1;
+	ship[0][0] = 2;
+	ship[4][4] = 2;
+	ship[4][0] = 2;
+	ship[0][4] = 2;
+
+	ship_rot[1][1] = 1;
+	//printf("yyyy");
+	SDL_Texture *texture[5];
+	texture[1] = loadImage(renderer, "./assets/thrust.png");
+	texture[2] = loadImage(renderer, "./assets/laser.png");
+	//SDL_SetTextureScaleMode(texture[0], SDL_ScaleModeNearest);
+
+	//int running = 1;
+	while(running){
+		const Uint64 frame_start = SDL_GetPerformanceCounter();
+		while (SDL_PollEvent(&event)) {
+			switch (event.type) {
+				case SDL_QUIT:
+					running = false;
+					break;
+
+					// Stisknutí klávesy (Nastavíme pohyb na true)
+				case SDL_KEYDOWN:
+					switch (event.key.keysym.scancode) {
+						case SDL_SCANCODE_ESCAPE: running = false; break;
+						case SDL_SCANCODE_W:      moveUp = true;    break;
+						case SDL_SCANCODE_S:      moveDown = true;  break;
+						case SDL_SCANCODE_A:      moveLeft = true;  break;
+						case SDL_SCANCODE_D:      moveRight = true; break;
+						default: break;
+					}
+					break;
+
+					// Uvolnění klávesy (Nastavíme pohyb na false)
+						case SDL_KEYUP:
+							switch (event.key.keysym.scancode) {
+								case SDL_SCANCODE_W:      moveUp = false;    break;
+								case SDL_SCANCODE_S:      moveDown = false;  break;
+								case SDL_SCANCODE_A:      moveLeft = false;  break;
+								case SDL_SCANCODE_D:      moveRight = false; break;
+								default: break;
+							}
+							break;
+
+							// Pohyb myši (Aktualizujeme pozici pouze tehdy, když se myš pohne)
+								case SDL_MOUSEMOTION:
+									mouse_x = event.motion.x;
+									mouse_y = event.motion.y;
+									break;
+
+									// Stisknutí tlačítka myši
+								case SDL_MOUSEBUTTONDOWN:
+									if (event.button.button == SDL_BUTTON_LEFT) {
+										isLeftMouseDown = true;
+									}
+									break;
+
+									// Uvolnění tlačítka myši
+								case SDL_MOUSEBUTTONUP:
+									if (event.button.button == SDL_BUTTON_LEFT) {
+										isLeftMouseDown = false;
+
+
+									}
+									break;
+			}
+		}
+		SDL_RenderClear(renderer);
+		rotationAngle+=1;
+		render_ship(renderer, rotationAngle, ship, ship_rot, texture, mouse_x-(SHIP_SCALE/2*BLOCK_SIZE), mouse_y-(SHIP_SCALE/2*BLOCK_SIZE));
+
+		//SDL_RenderCopyEx(renderer, texture, NULL, &draw2, rotationAngle , NULL, SDL_FLIP_NONE);
+		SDL_RenderPresent(renderer);
+		#ifdef __EMSCRIPTEN__
+		emscripten_sleep(0); // Yields to browser so it can render & handle events!
+		#endif
+		double frame_time = (double)(frame_start - prev) / (double)freq;
+		prev = frame_start;
+		//sdl_draw_board(renderer, act_board);
+		for (;;) {
+			double elapsed =
+			(double)(SDL_GetPerformanceCounter() - frame_start) / (double)freq;
+			double remaining = DT - elapsed;
+			if (remaining <= 0.0) break;
+			if (remaining > 0.002) SDL_Delay(1);
+		}
+	}
+	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(window);
+	IMG_Quit();
+	SDL_Quit();
+
+}
