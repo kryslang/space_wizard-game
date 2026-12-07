@@ -12,8 +12,9 @@
 
 #define WINDOW_W   1280
 #define WINDOW_H   720
-#define BLOCK_SIZE 50
+#define BLOCK_SIZE 60
 #define SHIP_SCALE 5
+#define PART_NUMBER 5
 
 #define TARGET_FPS 60
 #define DT         (1.0 / TARGET_FPS)   /* fixed simulation step, seconds */
@@ -63,6 +64,28 @@ void render_ship(SDL_Renderer* renderer,float angle,int ship[SHIP_SCALE][SHIP_SC
 
 	}
 
+}
+
+void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[]){
+	//float rotated[2];
+	SDL_Rect boarder = {WINDOW_W/8*6, 0, WINDOW_W/8*3, WINDOW_H};
+	SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
+	SDL_RenderFillRect(renderer, &boarder);
+	for(int i = 0; i<PART_NUMBER; i++){
+		//for(int n = 0; n<SHIP_SCALE; n++){
+			// if(ship[i][n]){
+			// 	rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
+		SDL_Rect draw = {WINDOW_W/8*(i%2 + 6), 50+i*100, BLOCK_SIZE, BLOCK_SIZE};
+
+
+			// 	//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
+
+		SDL_RenderCopyEx(renderer, textures[i], NULL, &draw, 0 , NULL, SDL_FLIP_NONE);
+			// }
+
+		//}
+
+	}
 }
 
 int main(){
@@ -123,6 +146,8 @@ int main(){
 	int mouse_x = 0;
 	int mouse_y = 0;
 
+	int game_state = 4; // 0 = main menu, 1 = in game, 2 pause in game,3 choosing part, 4 editor
+
 	int ship_rot[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship[SHIP_SCALE][SHIP_SCALE] = {0};
 	ship[2][2] = 2;
@@ -136,7 +161,12 @@ int main(){
 
 	ship_rot[1][1] = 1;
 	//printf("yyyy");
-	SDL_Texture *texture[5];
+	SDL_Texture *texture[PART_NUMBER];//{// loadImage(renderer, "./assets/missing.png")}* PART_NUMBER;
+	SDL_Texture *defa = loadImage(renderer, "./assets/missing.png");
+	//memset(texture, loadImage(renderer, "./assets/missing.png"), PART_NUMBER * sizeof(texture[0]));
+	for(int i = 0; i<PART_NUMBER; i++){
+		texture[i] = defa;
+	}
 	texture[1] = loadImage(renderer, "./assets/thrust.png");
 	texture[2] = loadImage(renderer, "./assets/laser.png");
 	//SDL_SetTextureScaleMode(texture[0], SDL_ScaleModeNearest);
@@ -150,7 +180,7 @@ int main(){
 					running = false;
 					break;
 
-					// Stisknutí klávesy (Nastavíme pohyb na true)
+					// key is down
 				case SDL_KEYDOWN:
 					switch (event.key.keysym.scancode) {
 						case SDL_SCANCODE_ESCAPE: running = false; break;
@@ -162,7 +192,7 @@ int main(){
 					}
 					break;
 
-					// Uvolnění klávesy (Nastavíme pohyb na false)
+					// reverse key is down
 						case SDL_KEYUP:
 							switch (event.key.keysym.scancode) {
 								case SDL_SCANCODE_W:      moveUp = false;    break;
@@ -173,20 +203,20 @@ int main(){
 							}
 							break;
 
-							// Pohyb myši (Aktualizujeme pozici pouze tehdy, když se myš pohne)
+							// movement of mouse
 								case SDL_MOUSEMOTION:
 									mouse_x = event.motion.x;
 									mouse_y = event.motion.y;
 									break;
 
-									// Stisknutí tlačítka myši
+									// mouse click
 								case SDL_MOUSEBUTTONDOWN:
 									if (event.button.button == SDL_BUTTON_LEFT) {
 										isLeftMouseDown = true;
 									}
 									break;
 
-									// Uvolnění tlačítka myši
+									// reverse mouse click
 								case SDL_MOUSEBUTTONUP:
 									if (event.button.button == SDL_BUTTON_LEFT) {
 										isLeftMouseDown = false;
@@ -196,9 +226,22 @@ int main(){
 									break;
 			}
 		}
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 		SDL_RenderClear(renderer);
-		rotationAngle+=1;
-		render_ship(renderer, rotationAngle, ship, ship_rot, texture, mouse_x-(SHIP_SCALE/2*BLOCK_SIZE), mouse_y-(SHIP_SCALE/2*BLOCK_SIZE));
+
+
+		if(game_state == 4){
+			rotationAngle=0;
+			render_ship(renderer, rotationAngle, ship, ship_rot, texture, (WINDOW_W/8*3)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2), (WINDOW_H/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2));
+			render_editor(renderer, texture);
+
+		}
+
+
+
+
+		//rotationAngle+=1;
+		//render_ship(renderer, rotationAngle, ship, ship_rot, texture, mouse_x-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2), mouse_y-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2));
 
 		//SDL_RenderCopyEx(renderer, texture, NULL, &draw2, rotationAngle , NULL, SDL_FLIP_NONE);
 		SDL_RenderPresent(renderer);
