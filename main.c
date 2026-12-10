@@ -14,7 +14,9 @@
 #define WINDOW_H   720
 #define BLOCK_SIZE 60
 #define SHIP_SCALE 5
-#define PART_NUMBER 5
+#define PART_NUMBER 10
+#define PICK_BOARDER 5
+
 
 #define TARGET_FPS 60
 #define DT         (1.0 / TARGET_FPS)   /* fixed simulation step, seconds */
@@ -66,7 +68,7 @@ void render_ship(SDL_Renderer* renderer,float angle,int ship[SHIP_SCALE][SHIP_SC
 
 }
 
-void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[]){
+void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[], int available[], int picked){
 	//float rotated[2];
 	SDL_Rect boarder = {WINDOW_W/8*6, 0, WINDOW_W/8*3, WINDOW_H};
 	SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
@@ -75,12 +77,22 @@ void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[]){
 		//for(int n = 0; n<SHIP_SCALE; n++){
 			// if(ship[i][n]){
 			// 	rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
-		SDL_Rect draw = {WINDOW_W/8*(i%2 + 6), 50+i*100, BLOCK_SIZE, BLOCK_SIZE};
+		SDL_Rect draw = {WINDOW_W/8*((i)%2 + 6) + (BLOCK_SIZE/2), 50+((i)/2)*100, BLOCK_SIZE, BLOCK_SIZE};
+		if(i == picked){
+			SDL_Rect drawboarder = {WINDOW_W/8*((i)%2 + 6) + (BLOCK_SIZE/2)- PICK_BOARDER, 50+((i)/2)*100- PICK_BOARDER, BLOCK_SIZE+PICK_BOARDER*2, BLOCK_SIZE+PICK_BOARDER*2};
+			SDL_SetRenderDrawColor(renderer, 0, 200, 0, 255);
+			SDL_RenderFillRect(renderer, &drawboarder);
+			//printf("t");
+
+
+		}
 
 
 			// 	//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
+		if(textures[available[i]]!=0){
+			SDL_RenderCopyEx(renderer, textures[available[i]], NULL, &draw, 0 , NULL, SDL_FLIP_NONE);
+		}
 
-		SDL_RenderCopyEx(renderer, textures[i], NULL, &draw, 0 , NULL, SDL_FLIP_NONE);
 			// }
 
 		//}
@@ -147,6 +159,8 @@ int main(){
 	int mouse_y = 0;
 
 	int game_state = 4; // 0 = main menu, 1 = in game, 2 pause in game,3 choosing part, 4 editor
+	int editor_pick = 0;
+	int editor_rot = 0;
 
 	int ship_rot[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship[SHIP_SCALE][SHIP_SCALE] = {0};
@@ -164,12 +178,19 @@ int main(){
 	SDL_Texture *texture[PART_NUMBER];//{// loadImage(renderer, "./assets/missing.png")}* PART_NUMBER;
 	SDL_Texture *defa = loadImage(renderer, "./assets/missing.png");
 	//memset(texture, loadImage(renderer, "./assets/missing.png"), PART_NUMBER * sizeof(texture[0]));
-	for(int i = 0; i<PART_NUMBER; i++){
-		texture[i] = defa;
-	}
+	// for(int i = 0; i<PART_NUMBER; i++){
+	// 	texture[i] = defa;
+	// }
 	texture[1] = loadImage(renderer, "./assets/thrust.png");
 	texture[2] = loadImage(renderer, "./assets/laser.png");
 	//SDL_SetTextureScaleMode(texture[0], SDL_ScaleModeNearest);
+
+	int available_parts[10] = {0};
+	available_parts[0] = 1;
+	available_parts[1] = 1;
+	available_parts[2] = 2;
+	available_parts[3] = 2;
+
 
 	//int running = 1;
 	while(running){
@@ -184,10 +205,36 @@ int main(){
 				case SDL_KEYDOWN:
 					switch (event.key.keysym.scancode) {
 						case SDL_SCANCODE_ESCAPE: running = false; break;
-						case SDL_SCANCODE_W:      moveUp = true;    break;
-						case SDL_SCANCODE_S:      moveDown = true;  break;
-						case SDL_SCANCODE_A:      moveLeft = true;  break;
-						case SDL_SCANCODE_D:      moveRight = true; break;
+						case SDL_SCANCODE_W:
+							moveUp = true;
+							if(editor_pick>1){
+								editor_pick -=2;
+							}
+							break;
+						case SDL_SCANCODE_S:
+							moveDown = true;
+							if(editor_pick<PART_NUMBER-2){
+								editor_pick +=2;
+							}
+							break;
+						case SDL_SCANCODE_A:
+							moveLeft = true;
+							if(editor_pick>0){
+								editor_pick -=1;
+							}
+							break;
+						case SDL_SCANCODE_D:
+							moveRight = true;
+							if(editor_pick<PART_NUMBER-1){
+								editor_pick +=1;
+							}
+							break;
+						case SDL_SCANCODE_SPACE:
+							editor_rot++;
+							if(editor_rot>=4){
+								editor_rot=0;
+							}
+							break;
 						default: break;
 					}
 					break;
@@ -195,11 +242,20 @@ int main(){
 					// reverse key is down
 						case SDL_KEYUP:
 							switch (event.key.keysym.scancode) {
-								case SDL_SCANCODE_W:      moveUp = false;    break;
-								case SDL_SCANCODE_S:      moveDown = false;  break;
-								case SDL_SCANCODE_A:      moveLeft = false;  break;
-								case SDL_SCANCODE_D:      moveRight = false; break;
-								default: break;
+								case SDL_SCANCODE_W:
+									moveUp = false;
+									break;
+								case SDL_SCANCODE_S:
+									moveDown = false;
+									break;
+								case SDL_SCANCODE_A:
+									moveLeft = false;
+									break;
+								case SDL_SCANCODE_D:
+									moveRight = false;
+									break;
+								default:
+									break;
 							}
 							break;
 
@@ -231,9 +287,34 @@ int main(){
 
 
 		if(game_state == 4){
-			rotationAngle=0;
-			render_ship(renderer, rotationAngle, ship, ship_rot, texture, (WINDOW_W/8*3)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2), (WINDOW_H/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2));
-			render_editor(renderer, texture);
+			//rotationAngle=0;
+			int xcord = (WINDOW_W/8*3)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
+			int ycord = (WINDOW_H/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
+
+
+			render_ship(renderer, 0, ship, ship_rot, texture, xcord, ycord);
+
+			if(mouse_x>xcord && mouse_y>ycord && mouse_x<xcord+SHIP_SCALE*BLOCK_SIZE && mouse_y<ycord+SHIP_SCALE*BLOCK_SIZE){
+				int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
+				int ypos = floor((mouse_y-ycord)/BLOCK_SIZE);
+				SDL_Rect draw = {xcord + xpos*BLOCK_SIZE, ycord + ypos*BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE};
+				SDL_SetTextureAlphaMod(texture[available_parts[editor_pick]], 128);
+				SDL_RenderCopyEx(renderer, texture[available_parts[editor_pick]], NULL, &draw, 0+(editor_rot*90), NULL, SDL_FLIP_NONE);
+				SDL_SetTextureAlphaMod(texture[available_parts[editor_pick]], 255);
+				if(isLeftMouseDown){
+					isLeftMouseDown = false;
+					int buf = ship[xpos][ypos];
+					ship[xpos][ypos] = available_parts[editor_pick];
+					ship_rot[xpos][ypos] = editor_rot;
+					available_parts[editor_pick] = buf;
+				}
+			}
+
+
+
+			render_editor(renderer, texture ,available_parts, editor_pick);
+
+
 
 		}
 
