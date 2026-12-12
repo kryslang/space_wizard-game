@@ -1,8 +1,10 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
 #include <stdio.h>
 #include <stdbool.h>
 #include <math.h>
+#include <string.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -100,6 +102,37 @@ void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[], int availabl
 	}
 }
 
+void render_text(SDL_Renderer* renderer, char str[],TTF_Font* font, int x, int y){
+	if(str[0] == '\0'){
+		return;
+	}
+	SDL_Color white = {255, 255, 255, 255};
+	SDL_Surface* surface = TTF_RenderUTF8_Blended(font, str, white);
+	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+	SDL_Rect dstRect = {x, y, surface->w, surface->h};
+	SDL_FreeSurface(surface);
+	SDL_RenderCopy(renderer, texture, NULL, &dstRect);
+	SDL_DestroyTexture(texture);
+
+}
+
+void render_keybinds(SDL_Renderer* renderer,char ship_char[SHIP_SCALE][SHIP_SCALE][20],TTF_Font* font, int x, int y){
+	for(int i = 0; i<SHIP_SCALE; i++){
+		for(int n = 0; n<SHIP_SCALE; n++){
+			if(ship_char[i][n][0] != '\0'){
+				//rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
+				//SDL_Rect draw = {rotated[0], rotated[1], BLOCK_SIZE, BLOCK_SIZE};
+				//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
+				render_text(renderer, (char *)ship_char[i][n], font, x+i*BLOCK_SIZE, y+n*BLOCK_SIZE);
+
+				//SDL_RenderCopyEx(renderer, textures[ship[i][n]], NULL, &draw, angle + (90*ship_rot[i][n]) , NULL, SDL_FLIP_NONE);
+			}
+
+		}
+
+	}
+}
+
 int main(){
 	if (SDL_Init(SDL_INIT_VIDEO) != 0) {
 		fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -109,6 +142,7 @@ int main(){
 		fprintf(stderr, "could not initialize sdl2_image: %s\n", IMG_GetError());
 		return false;
 	}
+
 
 	//SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
 
@@ -138,6 +172,17 @@ int main(){
 
 	SDL_Event event;
 
+	if (TTF_Init() == -1) {
+		printf("TTF_Init failed: %s\n", TTF_GetError());
+		return 1;
+	}
+
+	TTF_Font* font = TTF_OpenFont("./assets/Roboto_Mono/static/RobotoMono-Regular.ttf", 24);
+	if (!font) {
+		printf("Failed to load font: %s\n", TTF_GetError());
+		return 1;
+	}
+
 
 	const Uint64 freq = SDL_GetPerformanceFrequency();
 	Uint64 prev = SDL_GetPerformanceCounter();
@@ -151,7 +196,11 @@ int main(){
 	bool moveDown = false;
 	bool moveLeft = false;
 	bool moveRight = false;
+	bool keybind = false;
 	bool isLeftMouseDown = false;
+
+	int keybinded = 0;
+	char c[20] = "";
 
 	float rotationAngle = 90.0;
 
@@ -162,20 +211,21 @@ int main(){
 	int editor_pick = 0;
 	int editor_rot = 0;
 
+	char ship_char[SHIP_SCALE][SHIP_SCALE][20] = {""};
+	int ship_bind[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship_rot[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship[SHIP_SCALE][SHIP_SCALE] = {0};
-	ship[2][2] = 2;
-	ship[0][2] = 1;
-	ship[2][1] = 1;
-	ship[1][1] = 1;
-	ship[0][0] = 2;
-	ship[4][4] = 2;
-	ship[4][0] = 2;
-	ship[0][4] = 2;
+	ship[2][2] = 3;
+	ship_bind[2][2] = 21;
+	ship_char[2][2][0] = 'R';
+	ship[2][1] = 2;
+	ship_bind[2][1] = 8;
+	ship_char[2][1][0] = 'E';
 
-	ship_rot[1][1] = 1;
+
+	//ship_rot[1][1] = 1;
 	//printf("yyyy");
-	SDL_Texture *texture[PART_NUMBER];//{// loadImage(renderer, "./assets/missing.png")}* PART_NUMBER;
+	SDL_Texture *texture[PART_NUMBER] = {NULL};//{// loadImage(renderer, "./assets/missing.png")}* PART_NUMBER;
 	SDL_Texture *defa = loadImage(renderer, "./assets/missing.png");
 	//memset(texture, loadImage(renderer, "./assets/missing.png"), PART_NUMBER * sizeof(texture[0]));
 	// for(int i = 0; i<PART_NUMBER; i++){
@@ -183,6 +233,7 @@ int main(){
 	// }
 	texture[1] = loadImage(renderer, "./assets/thrust.png");
 	texture[2] = loadImage(renderer, "./assets/laser.png");
+	texture[3] = loadImage(renderer, "./assets/gyro.png");
 	//SDL_SetTextureScaleMode(texture[0], SDL_ScaleModeNearest);
 
 	int available_parts[10] = {0};
@@ -190,6 +241,7 @@ int main(){
 	available_parts[1] = 1;
 	available_parts[2] = 2;
 	available_parts[3] = 2;
+	available_parts[4] = 3;
 
 
 	//int running = 1;
@@ -203,6 +255,14 @@ int main(){
 
 					// key is down
 				case SDL_KEYDOWN:
+					if (event.key.repeat){
+						break;
+					}
+					if(keybind){
+						keybinded = event.key.keysym.scancode;
+						snprintf(c, sizeof(c), "%s", SDL_GetKeyName(event.key.keysym.sym));
+						keybind = false;
+					}
 					switch (event.key.keysym.scancode) {
 						case SDL_SCANCODE_ESCAPE: running = false; break;
 						case SDL_SCANCODE_W:
@@ -229,8 +289,10 @@ int main(){
 								editor_pick +=1;
 							}
 							break;
+						case SDL_SCANCODE_K:
+							keybind = !keybind;
+							break;
 						case SDL_SCANCODE_SPACE:
-							editor_rot++;
 							if(editor_rot>=4){
 								editor_rot=0;
 							}
@@ -293,14 +355,28 @@ int main(){
 
 
 			render_ship(renderer, 0, ship, ship_rot, texture, xcord, ycord);
+			render_keybinds(renderer, ship_char, font, xcord, ycord);
+			if(keybind==true){
+				render_text(renderer, "keybinding", font, 5,5);
+			}
+			render_text(renderer, "w, s, a, d to pick piece, click to interact", font, 15, WINDOW_H-100);
 
-			if(mouse_x>xcord && mouse_y>ycord && mouse_x<xcord+SHIP_SCALE*BLOCK_SIZE && mouse_y<ycord+SHIP_SCALE*BLOCK_SIZE){
+			if(keybinded != 0){
+				int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
+				int ypos = floor((mouse_y-ycord)/BLOCK_SIZE);
+				ship_bind[xpos][ypos] = keybinded;
+				snprintf(ship_char[xpos][ypos], sizeof(ship_char[xpos][ypos]), "%s", c);
+				printf("%d = %s\n", ship_bind[xpos][ypos], ship_char[xpos][ypos]);
+				keybinded = 0;
+			}else if(mouse_x>xcord && mouse_y>ycord && mouse_x<xcord+SHIP_SCALE*BLOCK_SIZE && mouse_y<ycord+SHIP_SCALE*BLOCK_SIZE){
 				int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
 				int ypos = floor((mouse_y-ycord)/BLOCK_SIZE);
 				SDL_Rect draw = {xcord + xpos*BLOCK_SIZE, ycord + ypos*BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE};
-				SDL_SetTextureAlphaMod(texture[available_parts[editor_pick]], 128);
-				SDL_RenderCopyEx(renderer, texture[available_parts[editor_pick]], NULL, &draw, 0+(editor_rot*90), NULL, SDL_FLIP_NONE);
-				SDL_SetTextureAlphaMod(texture[available_parts[editor_pick]], 255);
+				if(texture[available_parts[editor_pick]]){
+					SDL_SetTextureAlphaMod(texture[available_parts[editor_pick]], 128);
+					SDL_RenderCopyEx(renderer, texture[available_parts[editor_pick]], NULL, &draw, 0+(editor_rot*90), NULL, SDL_FLIP_NONE);
+					SDL_SetTextureAlphaMod(texture[available_parts[editor_pick]], 255);
+				}
 				if(isLeftMouseDown){
 					isLeftMouseDown = false;
 					int buf = ship[xpos][ypos];
@@ -340,9 +416,16 @@ int main(){
 			if (remaining > 0.002) SDL_Delay(1);
 		}
 	}
+	for(int i = 0; i<PART_NUMBER; i++){
+		SDL_DestroyTexture(texture[i]);
+	}
+	SDL_DestroyTexture(defa);
+	TTF_CloseFont(font);
 	SDL_DestroyRenderer(renderer);
 	SDL_DestroyWindow(window);
+
 	IMG_Quit();
+	TTF_Quit();
 	SDL_Quit();
 
 }
