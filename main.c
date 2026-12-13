@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -18,6 +19,11 @@
 #define SHIP_SCALE 5
 #define PART_NUMBER 10
 #define PICK_BOARDER 5
+
+#define ENEMIES 40
+#define ENEMY_SIZE 40
+
+#define REWARDS 3
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -88,8 +94,8 @@ void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[], int availabl
 	SDL_RenderFillRect(renderer, &boarder);
 	for(int i = 0; i<PART_NUMBER; i++){
 		//for(int n = 0; n<SHIP_SCALE; n++){
-			// if(ship[i][n]){
-			// 	rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
+		// if(ship[i][n]){
+		// 	rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
 		SDL_Rect draw = {WINDOW_W/8*((i)%2 + 6) + (BLOCK_SIZE/2), 50+((i)/2)*100, BLOCK_SIZE, BLOCK_SIZE};
 		if(i == picked){
 			SDL_Rect drawboarder = {WINDOW_W/8*((i)%2 + 6) + (BLOCK_SIZE/2)- PICK_BOARDER, 50+((i)/2)*100- PICK_BOARDER, BLOCK_SIZE+PICK_BOARDER*2, BLOCK_SIZE+PICK_BOARDER*2};
@@ -101,12 +107,12 @@ void render_editor(SDL_Renderer* renderer, SDL_Texture *textures[], int availabl
 		}
 
 
-			// 	//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
+		// 	//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
 		if(textures[available[i]]!=0){
 			SDL_RenderCopyEx(renderer, textures[available[i]], NULL, &draw, 0 , NULL, SDL_FLIP_NONE);
 		}
 
-			// }
+		// }
 
 		//}
 
@@ -143,6 +149,24 @@ void render_keybinds(SDL_Renderer* renderer,char ship_char[SHIP_SCALE][SHIP_SCAL
 
 	}
 }
+
+void boarderxy(double *x, double *y){
+	int ran = rand() % (2 * (WINDOW_H + WINDOW_W));
+	if(ran < WINDOW_W){
+		*x = ran;
+		*y = 0;
+	} else if(ran < WINDOW_W + WINDOW_H){
+		*x = WINDOW_W;
+		*y = ran - WINDOW_W;
+	} else if(ran < WINDOW_W + WINDOW_H + WINDOW_W){
+		*x = ran - WINDOW_W - WINDOW_H;
+		*y = WINDOW_H;
+	} else{
+		*x = 0;
+		*y = ran - WINDOW_W - WINDOW_H - WINDOW_W;
+	}
+}
+
 
 int main(){
 	if (SDL_Init(SDL_INIT_VIDEO) != 0) {
@@ -194,6 +218,11 @@ int main(){
 		return 1;
 	}
 
+	TTF_Font* font2 = TTF_OpenFont("./assets/Roboto_Mono/static/RobotoMono-Regular.ttf", 40);
+	if (!font2) {
+		printf("Failed to load font: %s\n", TTF_GetError());
+		return 1;
+	}
 
 	const Uint64 freq = SDL_GetPerformanceFrequency();
 	Uint64 prev = SDL_GetPerformanceCounter();
@@ -219,7 +248,7 @@ int main(){
 	int mouse_x = 0;
 	int mouse_y = 0;
 
-	int game_state = 1; // 0 = main menu, 1 = in game, 2 pause in game,3 choosing part, 4 editor
+	int game_state = 0; // 0 = main menu, 1 = in game, 2 pause in game,3 choosing part, 4 editor
 	int editor_pick = 0;
 	int editor_rot = 0;
 
@@ -256,11 +285,7 @@ int main(){
 	//SDL_SetTextureScaleMode(texture[0], SDL_ScaleModeNearest);
 
 	int available_parts[10] = {0};
-	available_parts[0] = 1;
-	available_parts[1] = 1;
-	available_parts[2] = 2;
-	available_parts[3] = 2;
-	available_parts[4] = 3;
+
 
 
 	int act_bullet = 0;
@@ -270,11 +295,26 @@ int main(){
 	double bullet_sy[1024] = {0}; // speed
 	double bullet_life[1024] = {0};
 
+	int enemy_x[ENEMIES] = {0};
+	int enemy_y[ENEMIES] = {0};
+	int enemy_sx[ENEMIES] = {0};
+	int enemy_sy[ENEMIES] = {0};
+	int enemy_life[ENEMIES] = {0};
+	int act_enemy = 0;
+	int enemy_killed = 0;
+
+	bool spawning = true;
+	int enemy_spawn = 1;
+	int enemy_interval = 60;
+	int counter = 0;
+
 	double global_x = 0;
 	double global_y = 0;
 
 	double speed_x = 0;
 	double speed_y = 0;
+
+	bool died = false;
 
 
 
@@ -407,7 +447,55 @@ int main(){
 		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 		SDL_RenderClear(renderer);
 
-		if(game_state == 1){
+		if(game_state == 0){
+			SDL_Rect button = {WINDOW_W/8*6 + 60, WINDOW_H-100, 200, 60};
+			SDL_Point mouse = {mouse_x, mouse_y};
+			SDL_SetRenderDrawColor(renderer, 0, SDL_PointInRect(&mouse, &button) ? 200 : 130, 0, 255);
+			SDL_RenderFillRect(renderer, &button);
+			render_text(renderer, "start", font, button.x+65, button.y+14);
+			render_text(renderer, "SPACE WIZARD", font2, 20, 20);
+			render_text(renderer, "kill red dots, gain parts and edit the ship", font, 20, 70);
+			render_text(renderer, "initial keybindings: w, e, r     ,you figure out what they do :)", font, 20, 100);
+			render_text(renderer, "you are a too powerfull wizard, that cranks the output of the parts to 11, ", font, 20, 200);
+			render_text(renderer, "but breaks them for a while!", font, 20, 230);
+
+
+			if(isLeftMouseDown && SDL_PointInRect(&mouse, &button)){
+				isLeftMouseDown = false;
+				// reset everything for the next wave
+				act_bullet = 0;
+				act_enemy = 0;
+				counter = 0;
+				spawning = true;
+				speed_x = 0;
+				speed_y = 0;
+				rotationAngle = 0;
+				rotate_moment = 0;
+				act = false;
+				keybind = false;
+				memset(ship_act, 0, sizeof(ship_act));
+				memset(ship_use, 0, sizeof(ship_use));
+				game_state = 1;
+			}
+		}else if(game_state == 1){
+			if(spawning){
+				counter++;
+				if(counter>=enemy_interval){
+					counter = 0;
+					if(act_enemy + enemy_killed < enemy_spawn){
+						double enx;
+						double eny;
+						boarderxy(&enx, &eny);
+						enemy_x[act_enemy] = global_x - enx;
+						enemy_y[act_enemy] = global_y - eny;
+						act_enemy++;
+					} else{
+						spawning = false;
+					}
+
+
+				}
+			}
 			double grid = WINDOW_W / 3;
 			double offset = (int)global_x % (int)grid;
 
@@ -416,6 +504,7 @@ int main(){
 			SDL_RenderDrawLine(renderer, offset, 0, offset, WINDOW_H);
 			SDL_RenderDrawLine(renderer, offset + grid, 0, offset + grid, WINDOW_H);
 			SDL_RenderDrawLine(renderer, offset + grid*2, 0, offset + grid*2, WINDOW_H); // the lines to see movement
+			SDL_RenderDrawLine(renderer, offset + grid*3, 0, offset + grid*3, WINDOW_H);
 
 
 			grid = WINDOW_H / 3;
@@ -425,7 +514,8 @@ int main(){
 
 			SDL_RenderDrawLine(renderer, 0, offset, WINDOW_W, offset);
 			SDL_RenderDrawLine(renderer, 0, offset + grid, WINDOW_W, offset + grid);
-			SDL_RenderDrawLine(renderer, 0, offset + grid*2, WINDOW_W, offset + grid*2); // the lines to see movement
+			SDL_RenderDrawLine(renderer, 0, offset + grid*2, WINDOW_W, offset + grid*2);
+			SDL_RenderDrawLine(renderer, 0, offset + grid*3, WINDOW_W, offset + grid*3);// the lines to see movement
 
 			render_ship(renderer, rotationAngle, ship, ship_rot, ship_use, texture, xcord_run, ycord_run);
 			if(act){
@@ -435,7 +525,7 @@ int main(){
 						if(ship_act[i][n] == true){
 							ship_act[i][n] = false;
 							if(ship[i][n] == 3){
-								rotate_moment = -10.0;
+								rotate_moment += -10.0;
 							}
 							if (ship[i][n] == 2 && act_bullet < 1024) {
 								float p[2];
@@ -452,9 +542,9 @@ int main(){
 							}
 
 							if(ship[i][n] == 1){
-								double radians = rotationAngle * (M_PI / 180.0) + M_PI/2;
-								speed_x = cos(radians) * 10;
-								speed_y = sin(radians) * 10;
+								double radians = rotationAngle * (M_PI / 180.0) + M_PI/2 + M_PI/2*ship_rot[i][n];
+								speed_x += cos(radians) * 10;
+								speed_y += sin(radians) * 10;
 							}
 						}
 					}
@@ -486,6 +576,74 @@ int main(){
 				SDL_RenderFillRect(renderer, &r);
 				i++;
 			}
+
+			SDL_SetRenderDrawColor(renderer, 200, 50, 50, 255);
+			for(int i = 0; i<act_enemy;){
+
+				if(enemy_x[i] > global_x - WINDOW_W/2){
+					enemy_sx[i] = -1;
+				} else {
+					enemy_sx[i] = 1;
+				}
+				if(enemy_y[i] > global_y - WINDOW_H/2){
+					enemy_sy[i] = -1;
+				} else {
+					enemy_sy[i] = 1;
+				}
+				if(enemy_x[i] < global_x - WINDOW_W/2 + BLOCK_SIZE*(SHIP_SCALE/2) && enemy_x[i] > global_x - WINDOW_W/2 - BLOCK_SIZE*(SHIP_SCALE/2) && enemy_y[i] < global_y - WINDOW_H/2 + BLOCK_SIZE*(SHIP_SCALE/2) && enemy_y[i] > global_y - WINDOW_H/2 - BLOCK_SIZE*(SHIP_SCALE/2)){
+					enemy_killed = 0;
+					died = true;
+					game_state = 4;
+				}
+				int ex = global_x - enemy_x[i];
+				int ey = global_y - enemy_y[i];
+
+				bool hit = false;
+				for (int n = 0; n < act_bullet; n++) {
+					if(bullet_x[n] < ex+ENEMY_SIZE && bullet_x[n]+10 > ex && bullet_y[n] < ey+ENEMY_SIZE && bullet_y[n]+10 > ey){
+						// remove the bullet
+						act_bullet--;
+						bullet_x[n] = bullet_x[act_bullet];
+						bullet_y[n] = bullet_y[act_bullet];
+						bullet_sx[n] = bullet_sx[act_bullet];
+						bullet_sy[n] = bullet_sy[act_bullet];
+						bullet_life[n] = bullet_life[act_bullet];
+						hit = true;
+						break;
+					}
+				}
+				if(hit){
+					act_enemy--;
+					enemy_x[i] = enemy_x[act_enemy];
+					enemy_y[i] = enemy_y[act_enemy];
+					enemy_sx[i] = enemy_sx[act_enemy];
+					enemy_sy[i] = enemy_sy[act_enemy];
+					enemy_life[i] = enemy_life[act_enemy];
+					enemy_killed++;
+					continue;
+				}
+
+
+				SDL_Rect r = {global_x - enemy_x[i], global_y-enemy_y[i]  , ENEMY_SIZE, ENEMY_SIZE};
+				SDL_RenderFillRect(renderer, &r);
+
+
+
+				enemy_x[i] += enemy_sx[i];
+				enemy_y[i] += enemy_sy[i];
+				i++;
+
+			}
+			if(enemy_killed >= enemy_spawn){
+				game_state = 3;
+				isLeftMouseDown = false;
+
+				enemy_spawn *= 2;
+				if(enemy_spawn > ENEMIES){
+					enemy_spawn = ENEMIES;
+				}
+				enemy_killed = 0;
+			}
 			global_x = global_x + speed_x;
 			global_y = global_y + speed_y;
 
@@ -494,6 +652,31 @@ int main(){
 
 			rotationAngle += rotate_moment;
 			rotate_moment = rotate_moment/1.1;
+		}else if(game_state == 3){
+			render_text(renderer, "choose a part", font, WINDOW_W/2-90, 200);
+			for(int i = 0; i<REWARDS; i++){
+				int part = i+1;
+				SDL_Rect draw = {WINDOW_W/2 - 150 + i*120, WINDOW_H/2 - BLOCK_SIZE/2, BLOCK_SIZE, BLOCK_SIZE};
+				SDL_Point mouse = {mouse_x, mouse_y};
+				bool hover = SDL_PointInRect(&mouse, &draw);
+				if(hover){
+					SDL_Rect drawboarder = {draw.x-PICK_BOARDER, draw.y-PICK_BOARDER, draw.w+PICK_BOARDER*2, draw.h+PICK_BOARDER*2};
+					SDL_SetRenderDrawColor(renderer, 0, 200, 0, 255);
+					SDL_RenderFillRect(renderer, &drawboarder);
+				}
+				SDL_RenderCopy(renderer, texture[part], NULL, &draw);
+				if(hover && isLeftMouseDown){
+					isLeftMouseDown = false;
+					// put it in the first empty slot (lost if inventory is full)
+					for(int n = 0; n<PART_NUMBER; n++){
+						if(available_parts[n] == 0){
+							available_parts[n] = part;
+							break;
+						}
+					}
+					game_state = 4;
+				}
+			}
 		}else if(game_state == 4){
 			//rotationAngle=0;
 
@@ -504,18 +687,26 @@ int main(){
 			if(keybind==true){
 				render_text(renderer, "keybinding", font, 5,5);
 			}
+			if(died){
+				render_text(renderer, "you died, the enemy was too close", font, 15, 40);
+			}
 			render_text(renderer, "w, s, a, d to pick piece", font, 15, WINDOW_H-120);
 			render_text(renderer, "space to rotate, k to keybind", font, 15, WINDOW_H-80);
 			render_text(renderer, "click to interact", font, 15, WINDOW_H-40);
 
+			// is the mouse over the ship grid?
+			bool on_grid = mouse_x>xcord && mouse_y>ycord && mouse_x<xcord+SHIP_SCALE*BLOCK_SIZE && mouse_y<ycord+SHIP_SCALE*BLOCK_SIZE;
+
 			if(keybinded != 0){
-				int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
-				int ypos = floor((mouse_y-ycord)/BLOCK_SIZE);
-				ship_bind[xpos][ypos] = keybinded;
-				snprintf(ship_char[xpos][ypos], sizeof(ship_char[xpos][ypos]), "%s", c);
-				printf("%d = %s\n", ship_bind[xpos][ypos], ship_char[xpos][ypos]);
+				if(on_grid){
+					int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
+					int ypos = floor((mouse_y-ycord)/BLOCK_SIZE);
+					ship_bind[xpos][ypos] = keybinded;
+					snprintf(ship_char[xpos][ypos], sizeof(ship_char[xpos][ypos]), "%s", c);
+					//printf("%d = %s\n", ship_bind[xpos][ypos], ship_char[xpos][ypos]);
+				}
 				keybinded = 0;
-			}else if(mouse_x>xcord && mouse_y>ycord && mouse_x<xcord+SHIP_SCALE*BLOCK_SIZE && mouse_y<ycord+SHIP_SCALE*BLOCK_SIZE){
+			}else if(on_grid){
 				int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
 				int ypos = floor((mouse_y-ycord)/BLOCK_SIZE);
 				SDL_Rect draw = {xcord + xpos*BLOCK_SIZE, ycord + ypos*BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE};
@@ -537,7 +728,31 @@ int main(){
 
 			render_editor(renderer, texture ,available_parts, editor_pick);
 
+			// start button, drawn on top of the side panel
+			SDL_Rect button = {WINDOW_W/8*6 + 60, WINDOW_H-100, 200, 60};
+			SDL_Point mouse = {mouse_x, mouse_y};
+			SDL_SetRenderDrawColor(renderer, 0, SDL_PointInRect(&mouse, &button) ? 200 : 130, 0, 255);
+			SDL_RenderFillRect(renderer, &button);
+			render_text(renderer, "start", font, button.x+65, button.y+14);
 
+			if(isLeftMouseDown && SDL_PointInRect(&mouse, &button)){
+				isLeftMouseDown = false;
+				// reset everything for the next wave
+				act_bullet = 0;
+				act_enemy = 0;
+				counter = 0;
+				spawning = true;
+				speed_x = 0;
+				speed_y = 0;
+				rotationAngle = 0;
+				rotate_moment = 0;
+				act = false;
+				keybind = false;
+				memset(ship_act, 0, sizeof(ship_act));
+				memset(ship_use, 0, sizeof(ship_use));
+				game_state = 1;
+				died = false;
+			}
 
 		}
 
