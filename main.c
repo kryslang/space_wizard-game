@@ -19,6 +19,10 @@
 #define PART_NUMBER 10
 #define PICK_BOARDER 5
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 
 #define TARGET_FPS 60
 #define DT         (1.0 / TARGET_FPS)   /* fixed simulation step, seconds */
@@ -52,7 +56,7 @@ void rotate_point(float x, float y, float xa, float ya, float angle, float out[2
 	//return *ret;
 }
 
-void render_ship(SDL_Renderer* renderer,float angle,int ship[SHIP_SCALE][SHIP_SCALE], int ship_rot[SHIP_SCALE][SHIP_SCALE],SDL_Texture *textures[], int x, int y){
+void render_ship(SDL_Renderer* renderer,float angle,int ship[SHIP_SCALE][SHIP_SCALE], int ship_rot[SHIP_SCALE][SHIP_SCALE], int ship_use[SHIP_SCALE][SHIP_SCALE], SDL_Texture *textures[], int x, int y){
 	float rotated[2];
 	for(int i = 0; i<SHIP_SCALE; i++){
 		for(int n = 0; n<SHIP_SCALE; n++){
@@ -60,8 +64,15 @@ void render_ship(SDL_Renderer* renderer,float angle,int ship[SHIP_SCALE][SHIP_SC
 				rotate_point(x+i*BLOCK_SIZE, y+n*BLOCK_SIZE, x+(SHIP_SCALE/2*BLOCK_SIZE), y+(SHIP_SCALE/2*BLOCK_SIZE), angle, rotated);
 				SDL_Rect draw = {rotated[0], rotated[1], BLOCK_SIZE, BLOCK_SIZE};
 				//SDL_Rect draw2 = {mouse_x-20, mouse_y, 100, 100};
+				if(ship_use[i][n] != 0){
+					SDL_SetTextureAlphaMod(textures[ship[i][n]], 128);
+					SDL_RenderCopyEx(renderer, textures[ship[i][n]], NULL, &draw, angle + (90*ship_rot[i][n]) , NULL, SDL_FLIP_NONE);
+					SDL_SetTextureAlphaMod(textures[ship[i][n]], 255);
+				}else{
+					SDL_RenderCopyEx(renderer, textures[ship[i][n]], NULL, &draw, angle + (90*ship_rot[i][n]) , NULL, SDL_FLIP_NONE);
+				}
 
-				SDL_RenderCopyEx(renderer, textures[ship[i][n]], NULL, &draw, angle + (90*ship_rot[i][n]) , NULL, SDL_FLIP_NONE);
+
 			}
 
 		}
@@ -202,16 +213,21 @@ int main(){
 	int keybinded = 0;
 	char c[20] = "";
 
-	float rotationAngle = 90.0;
+	float rotate_moment = 0.0;
+	float rotationAngle = 0.0;
 
 	int mouse_x = 0;
 	int mouse_y = 0;
 
-	int game_state = 4; // 0 = main menu, 1 = in game, 2 pause in game,3 choosing part, 4 editor
+	int game_state = 1; // 0 = main menu, 1 = in game, 2 pause in game,3 choosing part, 4 editor
 	int editor_pick = 0;
 	int editor_rot = 0;
 
+	bool act = false;
+
 	char ship_char[SHIP_SCALE][SHIP_SCALE][20] = {""};
+	bool ship_act[SHIP_SCALE][SHIP_SCALE] = {false};
+	int ship_use[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship_bind[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship_rot[SHIP_SCALE][SHIP_SCALE] = {0};
 	int ship[SHIP_SCALE][SHIP_SCALE] = {0};
@@ -221,6 +237,9 @@ int main(){
 	ship[2][1] = 2;
 	ship_bind[2][1] = 8;
 	ship_char[2][1][0] = 'E';
+	ship[2][3] = 1;
+	ship_bind[2][3] = 26;
+	ship_char[2][3][0] = 'W';
 
 
 	//ship_rot[1][1] = 1;
@@ -244,6 +263,29 @@ int main(){
 	available_parts[4] = 3;
 
 
+	int act_bullet = 0;
+	double bullet_x[1024] = {0};
+	double bullet_y[1024] = {0};
+	double bullet_sx[1024] = {0};// speed
+	double bullet_sy[1024] = {0}; // speed
+	double bullet_life[1024] = {0};
+
+	double global_x = 0;
+	double global_y = 0;
+
+	double speed_x = 0;
+	double speed_y = 0;
+
+
+
+
+	int xcord = (WINDOW_W/8*3)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
+	int ycord = (WINDOW_H/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
+
+	int xcord_run = (WINDOW_W/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
+	int ycord_run = (WINDOW_H/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
+
+
 	//int running = 1;
 	while(running){
 		const Uint64 frame_start = SDL_GetPerformanceCounter();
@@ -263,6 +305,20 @@ int main(){
 						snprintf(c, sizeof(c), "%s", SDL_GetKeyName(event.key.keysym.sym));
 						keybind = false;
 					}
+					if(game_state == 1){
+						for(int i = 0; i<SHIP_SCALE; i++){
+							for(int n = 0; n<SHIP_SCALE; n++){
+								if(ship_bind[i][n] != 0){
+									if(event.key.keysym.scancode == ship_bind[i][n] && ship_use[i][n] == 0){
+										ship_act[i][n] = true;
+										act = true;
+										ship_use[i][n] = 60;
+									}
+								}
+							}
+						}
+					}
+
 					switch (event.key.keysym.scancode) {
 						case SDL_SCANCODE_ESCAPE: running = false; break;
 						case SDL_SCANCODE_W:
@@ -290,9 +346,13 @@ int main(){
 							}
 							break;
 						case SDL_SCANCODE_K:
-							keybind = !keybind;
+							if(game_state == 4){
+								keybind = !keybind;
+							}
+
 							break;
 						case SDL_SCANCODE_SPACE:
+							editor_rot++;
 							if(editor_rot>=4){
 								editor_rot=0;
 							}
@@ -347,19 +407,106 @@ int main(){
 		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 		SDL_RenderClear(renderer);
 
+		if(game_state == 1){
+			double grid = WINDOW_W / 3;
+			double offset = (int)global_x % (int)grid;
 
-		if(game_state == 4){
+			SDL_SetRenderDrawColor(renderer, 0, 200, 0, 255);
+
+			SDL_RenderDrawLine(renderer, offset, 0, offset, WINDOW_H);
+			SDL_RenderDrawLine(renderer, offset + grid, 0, offset + grid, WINDOW_H);
+			SDL_RenderDrawLine(renderer, offset + grid*2, 0, offset + grid*2, WINDOW_H); // the lines to see movement
+
+
+			grid = WINDOW_H / 3;
+			offset = (int)global_y % (int)grid;
+
+			SDL_SetRenderDrawColor(renderer, 0, 200, 0, 255);
+
+			SDL_RenderDrawLine(renderer, 0, offset, WINDOW_W, offset);
+			SDL_RenderDrawLine(renderer, 0, offset + grid, WINDOW_W, offset + grid);
+			SDL_RenderDrawLine(renderer, 0, offset + grid*2, WINDOW_W, offset + grid*2); // the lines to see movement
+
+			render_ship(renderer, rotationAngle, ship, ship_rot, ship_use, texture, xcord_run, ycord_run);
+			if(act){
+				act = false;
+				for(int i = 0; i<SHIP_SCALE; i++){
+					for(int n = 0; n<SHIP_SCALE; n++){
+						if(ship_act[i][n] == true){
+							ship_act[i][n] = false;
+							if(ship[i][n] == 3){
+								rotate_moment = -10.0;
+							}
+							if (ship[i][n] == 2 && act_bullet < 1024) {
+								float p[2];
+								float center = SHIP_SCALE/2 * BLOCK_SIZE;
+								rotate_point(xcord_run + i*BLOCK_SIZE, ycord_run + n*BLOCK_SIZE, xcord_run + center, ycord_run + center, rotationAngle, p);
+
+								double radians = (rotationAngle + 90 + 90*ship_rot[i][n] + 180) * M_PI / 180.0;
+								bullet_x[act_bullet] = p[0] + BLOCK_SIZE/2 - 5;
+								bullet_y[act_bullet] = p[1] + BLOCK_SIZE/2 - 5;
+								bullet_sx[act_bullet] = cos(radians) * 5 - speed_x;
+								bullet_sy[act_bullet] = sin(radians) * 5 - speed_y;
+								bullet_life[act_bullet] = 120;
+								act_bullet++;
+							}
+
+							if(ship[i][n] == 1){
+								double radians = rotationAngle * (M_PI / 180.0) + M_PI/2;
+								speed_x = cos(radians) * 10;
+								speed_y = sin(radians) * 10;
+							}
+						}
+					}
+				}
+			}
+			for(int i = 0; i<SHIP_SCALE; i++){
+				for(int n = 0; n<SHIP_SCALE; n++){
+					if(ship_use[i][n] > 0){
+						ship_use[i][n]--;
+					}
+				}
+			}
+			SDL_SetRenderDrawColor(renderer, 0, 200, 0, 255);
+			for (int i = 0; i < act_bullet; ) {
+				bullet_x[i] += bullet_sx[i] + speed_x;
+				bullet_y[i] += bullet_sy[i] + speed_y;
+				bullet_life[i]--;
+				if (bullet_life[i] <= 0) {
+					act_bullet--;
+					bullet_x[i] = bullet_x[act_bullet];
+					bullet_y[i] = bullet_y[act_bullet];
+					bullet_sx[i] = bullet_sx[act_bullet];
+					bullet_sy[i] = bullet_sy[act_bullet];
+					bullet_life[i] = bullet_life[act_bullet];
+					continue;
+				}
+
+				SDL_Rect r = {bullet_x[i], bullet_y[i], 10, 10};
+				SDL_RenderFillRect(renderer, &r);
+				i++;
+			}
+			global_x = global_x + speed_x;
+			global_y = global_y + speed_y;
+
+			speed_x = speed_x / 1.05;
+			speed_y = speed_y / 1.05;
+
+			rotationAngle += rotate_moment;
+			rotate_moment = rotate_moment/1.1;
+		}else if(game_state == 4){
 			//rotationAngle=0;
-			int xcord = (WINDOW_W/8*3)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
-			int ycord = (WINDOW_H/2)-(SHIP_SCALE/2*BLOCK_SIZE)-(BLOCK_SIZE/2);
 
 
-			render_ship(renderer, 0, ship, ship_rot, texture, xcord, ycord);
+
+			render_ship(renderer, 0, ship, ship_rot, ship_use, texture, xcord, ycord);
 			render_keybinds(renderer, ship_char, font, xcord, ycord);
 			if(keybind==true){
 				render_text(renderer, "keybinding", font, 5,5);
 			}
-			render_text(renderer, "w, s, a, d to pick piece, click to interact", font, 15, WINDOW_H-100);
+			render_text(renderer, "w, s, a, d to pick piece", font, 15, WINDOW_H-120);
+			render_text(renderer, "space to rotate, k to keybind", font, 15, WINDOW_H-80);
+			render_text(renderer, "click to interact", font, 15, WINDOW_H-40);
 
 			if(keybinded != 0){
 				int xpos = floor((mouse_x-xcord)/BLOCK_SIZE);
